@@ -203,7 +203,7 @@ It places code, data, and heap in external memory starting at 0x0001_0000, and t
 The heap ends at 0x01BF_FFFF (0x01C0_0000 and above is left free as the default frame buffer location).
 The loader enables the data cache just before it starts a program (`do_run` in `sw/loader.c`).
 If `sw/start.S` is built with `START_RETURN_TO_ROM` defined, returning from `main` goes back to the loader in ROM.
-For the build steps, see the `hello.bin` target in the Makefile (a 48,464-byte program that uses newlib's printf and fgets).
+For the build steps, see the `hello.bin` target in the Makefile (a 48,368-byte program that uses newlib's printf and fgets).
 
 ### Returning to the loader with the reset sequence
 
