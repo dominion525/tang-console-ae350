@@ -346,13 +346,16 @@ test-loader: $(SIM_SDRAM) $(BUILD)/loader_sim.hex $(BUILD)/ilm_min.bin $(BUILD)/
 
 # テストベンチの +sdram_load で、hello をローダーで送らずに SDRAM に入れておき、run だけを送って実行する (tools/loader_test.rb の
 # direct)。大きいプログラムを、ローダーで送る時間を省いて流すための形が使えることを確かめる
+# +progress で、途中のサイクル数の行が出ることも確かめる
 .PHONY: test-sdram-load
 test-sdram-load: $(SIM_SDRAM) $(BUILD)/loader_sim.hex $(BUILD)/hello.bin tools/loader_test.rb
 	ruby tools/loader_test.rb direct $(BUILD)/hello.bin $(BUILD)/hello.dis $(BUILD)/sdram_load.txt $(BUILD)/sdram_load_expected.txt $(BUILD)/hello_bin.hex
 	$(SIM_SDRAM) +rom=$(BUILD)/loader_sim.hex +uart_script=$(BUILD)/sdram_load.txt +max_cycles=80000000 \
-		+sdram_load=$(BUILD)/hello_bin.hex +sdram_load_len=$$(wc -c < $(BUILD)/hello.bin | tr -d ' ') > $(BUILD)/sdram_load.log 2>&1; \
+		+progress=100000 +sdram_load=$(BUILD)/hello_bin.hex +sdram_load_len=$$(wc -c < $(BUILD)/hello.bin | tr -d ' ') > $(BUILD)/sdram_load.log 2>&1; \
 		status=$$?; cat $(BUILD)/sdram_load.log; exit $$status
 	grep -q "^sdram_load: $$(wc -c < $(BUILD)/hello.bin | tr -d ' ') bytes at 0x00010000$$" $(BUILD)/sdram_load.log
+	grep -q "^progress: 100000 / 80000000 cycles$$" $(BUILD)/sdram_load.log
+	! grep -q "^progress: 0 " $(BUILD)/sdram_load.log
 	sed -n 's/^UART: //p' $(BUILD)/sdram_load.log | tr -d '\r' | diff $(BUILD)/sdram_load_expected.txt -
 
 # ウェイトを転送ごとにランダムに決め (ROM と DDR とも 0〜3 サイクル)、乱数の種を 3 つ変えて stage2〜stage5 を実行する
@@ -505,10 +508,13 @@ bench: $(SIM) $(BUILD)/bench.hex
 
 # 動作の途中でリセットをかけ、リセットの後に stage4 が最初から正しく動くことを確かめる (「reset during run」の行より後の
 # UART の出力を比べる)。AHB_CLK の 200000 サイクル目は、stage4 の PLIC の確認の途中
+# +progress=50000 で、progress の行がリセットの前後で 0 から数え直しになること (50000 の行が 2 回出る) と、0 の行が出ないことも確かめる
 .PHONY: test-reset
 test-reset: $(SIM) $(BUILD)/stage4.hex sw/stage4_expected.txt
-	$(SIM) +rom=$(BUILD)/stage4.hex +reset_at=200000 > $(BUILD)/stage4_reset.log 2>&1; status=$$?; cat $(BUILD)/stage4_reset.log; exit $$status
+	$(SIM) +rom=$(BUILD)/stage4.hex +reset_at=200000 +progress=50000 > $(BUILD)/stage4_reset.log 2>&1; status=$$?; cat $(BUILD)/stage4_reset.log; exit $$status
 	grep -q '^reset during run' $(BUILD)/stage4_reset.log
+	test $$(grep -c "^progress: 50000 / 2000000 cycles$$" $(BUILD)/stage4_reset.log) -eq 2
+	! grep -q "^progress: 0 " $(BUILD)/stage4_reset.log
 	sed -n '/^reset during run/,$$p' $(BUILD)/stage4_reset.log | sed -n 's/^UART: //p' | diff sw/stage4_expected.txt -
 
 # クロックの組み合わせを変えて実行する (既定のリファレンスデザインの周波数のほかに、クロック乗せ換えがどの比でも動くことを確かめる)

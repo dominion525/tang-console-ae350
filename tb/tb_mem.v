@@ -18,6 +18,8 @@
 //   +max_cycles=<N>     AHB_CLK でこのサイクル数のうちに結果が書き込まれなければ失敗 (既定値 2000000)
 //   +core_hp / +ahb_hp / +apb_hp / +ddr_hp / +rtc_hp   各クロックの半周期 (ps)
 //   +reset_at=<N>       AHB_CLK の N サイクル目に 1 回だけリセットをかけ、「reset during run」の行を出力する
+//   +progress=<N>       AHB_CLK の N サイクルごとに「progress: <サイクル数> / <max_cycles> cycles」の行を出力する
+//                       (既定値 0 = 出さない)。この行と UART の行は、出すたびに $fflush で書き出す (出力をファイルに向けても途中が見える)
 //   +uart_in=<ファイル>   リセットの後、ファイルの内容を UART の RXD に 1 文字ずつ送る。次の 2 文字は送らずに
 //                       制御に使う:
 //                         `  プログラムが「READY」で始まる行を UART に出力するまで待つ (N 個目の ` は N 行目の READY を待つ)
@@ -626,9 +628,11 @@ module tb_mem;
     integer max_cycles;
     integer reset_at;
     integer cycles;         // AHB_CLK のサイクル数 (下の「AHB_CLK」で数える)
+    integer progress_n;     // +progress=<N> (0 なら出さない)
 
     initial begin
         if (!$value$plusargs("max_cycles=%d", max_cycles)) max_cycles = 2000000;
+        if (!$value$plusargs("progress=%d", progress_n)) progress_n = 0;
         repeat (4) @(posedge ahb_clk);
         ddr_poke32(32'h0000_0008, (ahb_hp * 256) / core_hp);
         repeat (2) @(posedge ahb_clk);
@@ -684,6 +688,7 @@ module tb_mem;
             $write("UART: ");
             for (rx_i = 0; rx_i < rx_len; rx_i = rx_i + 1) $write("%c", rx_line[rx_i]);
             $write("\n");
+            $fflush;
         end
     endtask
 
@@ -879,6 +884,10 @@ module tb_mem;
             rom_dph <= rom_accept || (rom_dph && !rom_hready);
             if (rom_hwrite) begin
                 $fatal(1, "ROM_HWRITE became 1 (cycle %0d)", cycles);
+            end
+            if (progress_n > 0 && cycles != 0 && cycles % progress_n == 0) begin
+                $display("progress: %0d / %0d cycles", cycles, max_cycles);
+                $fflush;
             end
             if (cycles >= max_cycles) begin
                 $fatal(1, "did not finish within %0d cycles", max_cycles);

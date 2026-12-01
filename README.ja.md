@@ -231,6 +231,10 @@ SDRAM 版のテストベンチ（`build/tb_sdram/Vtb_mem`）は、シミュレ�
 `+sdram_load=<16 進のファイル（1 行 1 バイト）>` と `+sdram_load_len=<バイト数>` を渡し、`+uart_script` の手順には `W READY` の後に `S run 00010000` だけを書きます。
 テストベンチは `sdram_load: <バイト数> bytes at 0x00010000` を出し、ローダーの出力は `READY` と `RUN` だけになります。
 
+長いシミュレーションの途中を見るときは、`+progress=<N>` を渡します。
+テストベンチは AHB_CLK の N サイクルごとに `progress: <サイクル数> / <max_cycles> cycles` を出します（渡さなければ出しません）。
+この行と `UART:` の行は、出すたびに書き出すので、出力をファイルに向けても途中から見えます。
+
 ### 実機での確認（SDRAM 版）
 
 DDR_CLK 50 MHz で、書き込みのバッファを入れる前に確かめました。
