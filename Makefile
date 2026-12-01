@@ -508,10 +508,13 @@ bench: $(SIM) $(BUILD)/bench.hex
 
 # 動作の途中でリセットをかけ、リセットの後に stage4 が最初から正しく動くことを確かめる (「reset during run」の行より後の
 # UART の出力を比べる)。AHB_CLK の 200000 サイクル目は、stage4 の PLIC の確認の途中
+# +progress=50000 で、progress の行がリセットの前後で 0 から数え直しになること (50000 の行が 2 回出る) と、0 の行が出ないことも確かめる
 .PHONY: test-reset
 test-reset: $(SIM) $(BUILD)/stage4.hex sw/stage4_expected.txt
-	$(SIM) +rom=$(BUILD)/stage4.hex +reset_at=200000 > $(BUILD)/stage4_reset.log 2>&1; status=$$?; cat $(BUILD)/stage4_reset.log; exit $$status
+	$(SIM) +rom=$(BUILD)/stage4.hex +reset_at=200000 +progress=50000 > $(BUILD)/stage4_reset.log 2>&1; status=$$?; cat $(BUILD)/stage4_reset.log; exit $$status
 	grep -q '^reset during run' $(BUILD)/stage4_reset.log
+	test $$(grep -c "^progress: 50000 / 2000000 cycles$$" $(BUILD)/stage4_reset.log) -eq 2
+	! grep -q "^progress: 0 " $(BUILD)/stage4_reset.log
 	sed -n '/^reset during run/,$$p' $(BUILD)/stage4_reset.log | sed -n 's/^UART: //p' | diff sw/stage4_expected.txt -
 
 # クロックの組み合わせを変えて実行する (既定のリファレンスデザインの周波数のほかに、クロック乗せ換えがどの比でも動くことを確かめる)
