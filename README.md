@@ -230,6 +230,10 @@ The SDRAM testbench (`build/tb_sdram/Vtb_mem`) can instead write a program into 
 Pass `+sdram_load=<hex file, one byte per line>` and `+sdram_load_len=<number of bytes>`, and put only `S run 00010000` (after `W READY`) in the `+uart_script` file.
 The testbench prints `sdram_load: <bytes> bytes at 0x00010000`; the loader prints only `READY` and `RUN`.
 
+To watch a long simulation while it runs, pass `+progress=<N>`.
+The testbench prints `progress: <cycles> / <max_cycles> cycles` every N AHB_CLK cycles (nothing without it).
+These lines and the `UART:` lines are flushed as they are printed, so they show up even when the output goes to a file.
+
 ### Verified on the board (SDRAM build)
 
 These were checked with a 50 MHz DDR_CLK, before the write buffer was added.
