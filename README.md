@@ -90,14 +90,15 @@ To try it on a revision C board, change `-device_version` in `board/tang_console
 For the DDR3 build, also change the DDR3 IP and PLL settings to C (see "Generating the IP").
 
 In the default build, the ROM is block RAM holding `sw/probe.c`, and data and stack are placed in the DLM inside AE350.
-DDR3 is not used.
+Neither code nor data is placed in external memory.
 
 DDR_H* is connected to the SDRAM on the baseboard (32 MB).
 The SDRAM controller is `rtl/sdram_ctrl_hs.v` with `rtl/sdram_io.v`, running at 166.7 MHz.
 Below, a build with SDRAM behind DDR_H* is called the **SDRAM build**.
+
 In the SDRAM build, DDR_CLK is 100 MHz (`DDR_DIV` in `build.sh`; `DDR_DIV=16` gives 50 MHz).
-The Hazard3 SDRAM builds (`CPU=hazard3` and `CPU=hazard3-fast`) also meet timing with a 100 MHz DDR_CLK, and hello and `mem_bench` ran on the board.
 Gowin's manual (MUG1031, Table 4-1) gives DDR_CLK as less than 200 MHz and asynchronous to the other clocks.
+The Hazard3 SDRAM builds (`CPU=hazard3` and `CPU=hazard3-fast`) also meet timing with a 100 MHz DDR_CLK, and hello and `mem_bench` ran on the board.
 The DDR3 and LiteDRAM builds use a 50 MHz DDR_CLK.
 
 Output appears on the second USB serial port (`/dev/cu.usbserial-<number>1` on macOS) at 1,250,000 bps.
@@ -130,24 +131,30 @@ If the CPU stops printing for more than 0.1 s, the monitor circuit (`board/tang_
   A path that leaves AE350, passes through fabric logic, and returns to AE350 does not meet timing at 100 MHz.
   Without the registers, UART writes over `APB_P*` stalled partway through.
   In addition to the registers, the `EXTS_H*` slices are placed near AE350 with `GRP_LOC`.
-  For the `ROM=loader` build (SDRAM build), place-and-route reported AHB_CLK at 106.4 MHz and APB_CLK at 130.3 MHz (measured with a 50 MHz DDR_CLK, before the write buffer was added; the figures vary with the build options and placement).
+  For the `ROM=loader` build (SDRAM build), place-and-route reported AHB_CLK at 106.4 MHz and APB_CLK at 130.3 MHz.
+  These figures were measured with a 50 MHz DDR_CLK, before the write buffer was added.
+  They vary with the build options and placement.
 
 ### SDRAM build bridge (`rtl/ahb_sdram.v`)
 
-- A read fetches the 16-byte line that contains the address from the SDRAM and returns it on DDR_H*. Transfers are handled one at a time.
+- A read fetches the 16-byte line that contains the address from the SDRAM and returns it on DDR_H*.
+  Transfers are handled one at a time.
 - A write completes as soon as it enters a 16-entry write buffer (an asynchronous FIFO from the DDR_CLK side to the SDRAM clock side).
   While 12 or fewer entries are in use, the write is accepted with no wait states; with 13 or more, wait states are inserted, and when the buffer is full, the write waits until an entry frees up.
 - The asynchronous FIFO passes Gray-coded pointers to the other clock through two flip-flops (Cummings' scheme).
   The routing skew between the pointer bits is not constrained (see the comment on the `set_clock_groups` line in `board/tang_console/top.sdc`).
-  The usual way to bound it is `set_max_delay -datapath_only`, but Gowin's `set_max_delay` has no `-datapath_only` option, and `set_clock_groups` takes precedence over it on the same path (Gowin SUG940).
-  The multi-bit values that the display circuit (`rtl/fb_display.v`) passes along with a toggle (the CTRL and FB_BASE pair, and the request address) are not constrained either, for the same reason. The receiving side takes the value after it has received the toggle through two flip-flops, so it works as long as the skew is smaller than two periods of the receiving clock.
+  It is left unconstrained because Gowin's tools do not support the usual way to bound it.
+  The usual way is `set_max_delay -datapath_only`, but Gowin's `set_max_delay` has no `-datapath_only` option, and `set_clock_groups` takes precedence over it on the same path (Gowin SUG940).
+  The multi-bit values that the display circuit (`rtl/fb_display.v`) passes along with a toggle (the CTRL and FB_BASE pair, and the request address) are not constrained either, for the same reason.
+  The receiving side takes the value after it has received the toggle through two flip-flops, so it works as long as the skew is smaller than two periods of the receiving clock.
 - Consecutive writes to the same 8 bytes are combined into one SDRAM write.
   The combined entry goes into the buffer when a write to different 8 bytes arrives, when a read arrives, or when no write arrives for 16 DDR_CLK cycles.
 - A read waits until the buffer is empty (the earlier writes have reached the SDRAM).
   A later read therefore never disagrees with an earlier write.
 - A circuit that reads the SDRAM directly (the frame buffer display circuit) can read ahead of writes still in the buffer (see `fb_sync()` in "HDMI output").
 
-AE350 CPU cycles per access at 800 MHz, measured with `sw/mem_bench.c` with the data cache off (DDR_CLK 100 MHz).
+Cycles per access, measured with `sw/mem_bench.c` with the data cache off.
+Cycles are counted in the AE350 CPU clock (800 MHz), and DDR_CLK is 100 MHz.
 
 | Access                    | Cycles (time)  |
 | ------------------------- | -------------- |
@@ -245,8 +252,8 @@ Sending input that contains these 8 bytes while a program is running does trigge
 | `make test-uart-reset` | Unit test of the reset sequence detector                                                                                                                                                                                                                                 |
 | `make test-uart-tool`  | Unit test of tools/ae350_uart.rb (uses a UNIX domain socket pair in place of a serial port)                                                                                                                                                                              |
 
-The command script for `make test-loader` is generated by `tools/loader_test.rb` and fed to the testbench through `+uart_script`.
-All of them are part of `make test`.
+All the tests in the table are part of `make test`.
+The command scripts for `make test-loader` and `make test-sdram-load` are generated by `tools/loader_test.rb` and fed to the testbench through `+uart_script`.
 
 Sending a large program with the loader takes a long time in simulation (each byte waits 640 APB_CLK cycles, as on the board).
 The SDRAM testbench (`build/tb_sdram/Vtb_mem`) can instead write a program into the SDRAM model at 0x0001_0000 before the simulation starts.
@@ -437,10 +444,12 @@ A write takes about 12 controller clock cycles until the command and data are ac
 This build sends a 1280×720 / 60 Hz (CEA-861 VIC 4) test pattern to the board's HDMI connector.
 The test pattern is eight color bars, each 160 pixels wide (from the left: white, yellow, cyan, green, magenta, red, blue, black).
 HDMI audio packets (48 kHz) are sent as well, but the audio is silent.
-The output circuit is hdl-util/hdmi (`rtl/vendor/hdmi/`).
+
 In the SDRAM build (no `MEM` setting), it can also show a frame buffer that the CPU draws in SDRAM (see "Using the frame buffer" below).
 Until the display is enabled, it shows the color bars.
 `HDMI=1` with the DDR3 builds (`MEM=ddr3`, `MEM=litedram`) shows only the color bars.
+
+The output circuit is hdl-util/hdmi (`rtl/vendor/hdmi/`).
 With `HDMI=1`, the whole synthesis project is read as SystemVerilog 2017, because hdl-util/hdmi is written in SystemVerilog.
 
 | Part                 | Files                                             | Description                                                                                                                                                   |
@@ -455,9 +464,11 @@ With `HDMI=1`, the whole synthesis project is read as SystemVerilog 2017, becaus
 
 In simulation, `make test-hdmi` (included in `make test`) decodes the TMDS values from the output circuit and checks them.
 It checks the position and polarity of the sync signals, the video values, the ECC of the data island packets, the number and values of the audio samples, and N and CTS in the audio clock regeneration packets.
+
 `make test-fb-display` connects the display circuit, the SDRAM controller, and the SDRAM model to `hdmi.sv` and runs 13 frames.
 It checks that every pixel shows the frame buffer value, that an FB_BASE change takes effect at a frame boundary, and that a line whose load was delayed shows the color bars and sets UNDERRUN.
 It also checks that the display follows CTRL and FB_BASE after a reset of the CPU alone or of the pixel clock side alone, and that CTRL and FB_BASE written back to back take effect together.
+
 `make test-fb` has the Hazard3 CPU draw into the frame buffer and enable the display, and checks that the displayed pixels match what was drawn.
 
 ### Using the frame buffer
