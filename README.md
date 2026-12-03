@@ -255,10 +255,13 @@ These lines and the `UART:` lines are flushed as they are printed, so they show 
 
 ### Verified on the board (SDRAM build)
 
-These were checked with a 50 MHz DDR_CLK, before the write buffer was added.
+The following two were checked with a 50 MHz DDR_CLK, before the write buffer was added.
 
 - Sent hello in 0.4 s and ran it; after it returned to the loader, sent and ran it again without a power cycle.
 - After running a program that never returns, recovered with the reset sequence and ran hello without a power cycle.
+
+With the current default 100 MHz DDR_CLK, hello and `mem_bench` sent with the loader ran on the board (see "Running on the board").
+In the `HDMI=1` build, `fb_demo` and `fb_animate` sent with the loader ran as well (see "HDMI output").
 
 ## DDR3 build (DDR_H* connected to the SOM's DDR3)
 
