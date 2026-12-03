@@ -10,7 +10,11 @@ It consists of two parts.
   It can also run in the FPGA fabric (`CPU=hazard3`).
   Its bus behavior, address map, PLIC and PLMT, and clock domain crossings follow the documentation and measurements taken on real hardware.
 - **Board design** (`board/tang_console/`): runs the real AE350 on a Tang Console 138K.
-  A program on the CPU reads register values and prints them over the UART.
+  In the default build, a program on the CPU reads register values and prints them over the UART.
+  Build options add the following, in combination.
+  - A loader that receives a program over the UART and runs it from external memory (see "Loader")
+  - External memory behind DDR_H*: the SDRAM on the baseboard (default), or the DDR3 on the SOM with either the Gowin IP or LiteDRAM (see "Running on the board", "DDR3 build", and "LiteDRAM build")
+  - HDMI output, including a frame buffer drawn by the CPU (see "HDMI output")
 
 ## Repository layout
 
@@ -28,16 +32,16 @@ It consists of two parts.
 Simulation uses Verilator 5.052, Icarus Verilog 13.0, riscv64-elf-gcc, and newlib.
 Pass the newlib location with `NEWLIB`; there is no default.
 
-| Command                | Description                                                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `make check`           | Compare ports with the primitive, run lint, and parse the sources with iverilog                                                 |
-| `make test`            | Test programs, PLIC and RAM unit tests, clock ratio combinations, reset during execution, and random wait states                |
-| `make test-iverilog`   | Run the test programs with 4-state simulation                                                                                   |
-| `make coverage`        | Coverage                                                                                                                        |
-| `make run-probe`       | Run the probe program on the Hazard3 version                                                                                    |
-| `make test-hdmi`       | Decode and check the TMDS values from the HDMI output circuit (see "HDMI output")                                               |
+| Command                | Description                                                                                                                      |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `make check`           | Compare ports with the primitive, run lint, and parse the sources with iverilog                                                  |
+| `make test`            | Test programs, PLIC and RAM unit tests, clock ratio combinations, reset during execution, and random wait states                 |
+| `make test-iverilog`   | Run the test programs with 4-state simulation                                                                                    |
+| `make coverage`        | Coverage                                                                                                                         |
+| `make run-probe`       | Run the probe program on the Hazard3 version                                                                                     |
+| `make test-hdmi`       | Decode and check the TMDS values from the HDMI output circuit (see "HDMI output")                                                |
 | `make test-fb-display` | Connect the frame buffer display circuit to the HDMI output circuit and the SDRAM model, and check 13 frames (see "HDMI output") |
-| `make test-fb`         | Check that a frame buffer drawn by the Hazard3 CPU is displayed (see "HDMI output")                                             |
+| `make test-fb`         | Check that a frame buffer drawn by the Hazard3 CPU is displayed (see "HDMI output")                                              |
 
 ### Building newlib (first time only)
 
@@ -218,7 +222,7 @@ Sending input that contains these 8 bytes while a program is running does trigge
 | Command                | Description                                                                                                                                                                                                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `make test-loader`     | Rejected commands, GO, timeout, receive errors, CRC-32, data containing the reset sequence, recovery from a program that never returns by the reset sequence, and sending and running hello (sent at the same 1.25 Mbps pace as on the board, so it takes a few minutes) |
-| `make test-sdram-load` | Put hello into the SDRAM model with the testbench's `+sdram_load` instead of sending it with the loader, send only `run`, and check the output |
+| `make test-sdram-load` | Put hello into the SDRAM model with the testbench's `+sdram_load` instead of sending it with the loader, send only `run`, and check the output                                                                                                                           |
 | `make test-uart-reset` | Unit test of the reset sequence detector                                                                                                                                                                                                                                 |
 | `make test-uart-tool`  | Unit test of tools/ae350_uart.rb (uses a UNIX domain socket pair in place of a serial port)                                                                                                                                                                              |
 
@@ -441,12 +445,12 @@ A row is 2,560 bytes, and the frame buffer is 1,843,200 bytes.
 Its default location is 0x01C0_0000 (the 28 MB point of the SDRAM), which does not overlap the heap of programs that run from external memory (up to 0x01BF_FFFF).
 The control registers start at APB address 0xF800_2000 (`sw/fb.h`).
 
-| Address     | Name    | Description                                                                      |
-| ----------- | ------- | -------------------------------------------------------------------------------- |
-| 0xF800_2000 | CTRL    | bit 0 ENABLE (0 shows the color bars, 1 shows the frame buffer; 0 after reset)   |
+| Address     | Name    | Description                                                                                                                        |
+| ----------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 0xF800_2000 | CTRL    | bit 0 ENABLE (0 shows the color bars, 1 shows the frame buffer; 0 after reset)                                                     |
 | 0xF800_2004 | FB_BASE | Start address of the frame buffer (low 4 bits are 0; an address within the 32 MB SDRAM, bits 31–25 are 0; 0x01C0_0000 after reset) |
-| 0xF800_2008 | FRAME   | Number of frames shown (increments at the start of vertical blanking; read only) |
-| 0xF800_200C | STATUS  | bit 0 UNDERRUN (a line was not loaded in time; write 1 to clear)                 |
+| 0xF800_2008 | FRAME   | Number of frames shown (increments at the start of vertical blanking; read only)                                                   |
+| 0xF800_200C | STATUS  | bit 0 UNDERRUN (a line was not loaded in time; write 1 to clear)                                                                   |
 
 - CTRL and FB_BASE are taken at the start of a frame.
   Switching FB_BASE to a finished buffer keeps a half-drawn picture off the screen (`sw/fb_animate.c` alternates between two buffers).
@@ -480,6 +484,7 @@ Two programs are provided for checking (both run from ILM and are sent with the 
   | Draw the whole screen (data cache off, first pass of `fb_demo`)                  | 25.4 ms  |
   | Draw the whole screen (data cache on, including the write-out, while displaying) | 121.7 ms |
   | Erase and redraw the square and switch buffers (`fb_animate`, every frame)       | 0.16 ms  |
+
 - `HDMI=1` combined with other build options (`ROM=probe`, `CPU=hazard3`, `MEM=ddr3`, and so on) has not been tried on the board.
 
 ### Pitfalls
