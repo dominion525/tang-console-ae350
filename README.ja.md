@@ -10,34 +10,57 @@ Gowin GW5AST-138 に内蔵された RISC-V ハードコア AE350（Andes A25）�
   FPGA のファブリック上で動かすこともできます（`CPU=hazard3`）。
   バスの振る舞い、アドレスマップ、PLIC と PLMT、クロックドメイン間の乗せ換えは、資料と実機での測定に合わせています。
 - **ボード構成**（`board/tang_console/`）：Tang Console 138K 上で本物の AE350 を動かします。
-  CPU 上のプログラムがレジスタの値を読み、UART に出力します。
+  既定のビルドでは、CPU 上のプログラムがレジスタの値を読み、UART に出力します。
+  ビルドのオプションで、次のものを組み合わせられます。
+  - **ローダー**：UART でプログラムを受け取り、外部メモリで実行します（「ローダー」の節）。
+  - **外部メモリ**：DDR_H* の先は、既定ではベースボードの SDRAM です。
+    SOM の DDR3 にも替えられ、そのコントローラは Gowin の IP か LiteDRAM から選べます（「実機」「DDR3 版」「LiteDRAM 版」の節）。
+  - **HDMI 出力**：テストパターンを出します。
+    SDRAM 版では、CPU が描いたフレームバッファも表示します（「HDMI 出力」の節）。
 
 ## ディレクトリ構成
 
-| ディレクトリ          | 内容                                                                                                                                                                                                      |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rtl/`                | Hazard3 版（AE350_SOC.v、ae350_fabric.v、ae350_plic.v、ae350_plmt.v など）と、ファブリック側の回路（apb_uart.v、apb_gpint.v、apb_paddr_probe.v、apb_reg_slice.v、ahb_reg_slice.v、ahb_sram.v、ahb_rom.v） |
-| `tb/`                 | shell_top.v（AE350_SOC とファブリック側の回路をつないだトップ。シミュレーションと実機の両方で使う）とテストベンチ                                                                                         |
-| `sw/`                 | テストプログラム（stage2_test.c〜stage5_test.c）、読み出しプログラム probe.c、リンカスクリプト                                                                                                            |
-| `board/tang_console/` | ボードのトップ、PLL、ピン制約とタイミング制約、ビルドスクリプト、監視回路                                                                                                                                 |
-| `hazard3/`            | Hazard3 v1.1.1 の RTL（変更点は [hazard3/README.ja.md](hazard3/README.ja.md)）                                                                                                                            |
-| `tools/`              | ポート比較、lint とカバレッジの設定、hex 変換、UART の読み書き                                                                                                                                            |
+| ディレクトリ                   | 内容                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rtl/`                         | Hazard3 版：AE350_SOC.v、ae350_fabric.v、ae350_plic.v、ae350_plmt.v、ae350_reset_sync.v                                                                                                                                                                                                                                    |
+|                                | ファブリック側の回路：apb_uart.v、uart_reset_seq.v、apb_gpint.v、apb_paddr_probe.v、apb_reg_slice.v、ahb_reg_slice.v、ahb_sram.v、ahb_rom.v、reset_gen.v                                                                                                                                                                   |
+|                                | 外部メモリのブリッジ回路とコントローラ：ahb_sdram.v、sdram_ctrl_hs.v、sdram_io.v（SDRAM 版）、ahb_ddr3.v（DDR3 版）、ahb_litedram.v（LiteDRAM 版）                                                                                                                                                                         |
+|                                | HDMI 出力：hdmi_test_pattern.v、hdmi_audio_tone.v、fb_display.v、fb_sdram_reader.v                                                                                                                                                                                                                                         |
+| `rtl/vendor/`                  | 取り込んだ回路：hdmi（hdl-util/hdmi）、verilog-uart。変更点と出典はそれぞれの README                                                                                                                                                                                                                                       |
+| `tb/`                          | shell_top.v（AE350_SOC とファブリック側の回路をつないだトップ。シミュレーションと実機の両方で使う）、tb_mem.v（プログラムを実行するテストベンチ）                                                                                                                                                                          |
+|                                | メモリと I/O のモデル：ahb_rom_model.v、ahb_ddr_model.v、sdram_hs_path.v、gowin_io_models.v、vendor/zeitlos/sdram_model.v（SDRAM のモデル）                                                                                                                                                                                |
+|                                | 単体テスト：plic_tb.v、sram_tb.v、sdram_tb.v、sdram_io_tb.v、sdram_pll_tb.v、uart_reset_seq_tb.v、hdmi_tb.sv、fb_display_tb.sv                                                                                                                                                                                             |
+| `sw/`                          | シミュレーションのテストプログラム：stage2_test.c〜stage5_test.c（と期待の出力）、fb_test.c、bench.c                                                                                                                                                                                                                       |
+|                                | 実機の値を読むプログラム：probe.c、fetch_probe.c、time_probe.c                                                                                                                                                                                                                                                             |
+|                                | ローダーと、ローダーで送るプログラム：loader.c、hello.c、mem_bench.c、ddr3_check.c、sdram_hang.c、sdram_min.c、fb_demo.c、fb_animate.c、coremark/（CoreMark の移植部分）                                                                                                                                                   |
+|                                | 共通の部分：start.S、syscalls.c、trap.c、ヘッダ（uart.h、irq.h、trap.h、fb.h）、リンカスクリプト（ae350.ld、board.ld、ilm.ld、sdram.ld）                                                                                                                                                                                   |
+| `board/tang_console/`          | ボードのトップ（top.v）、PLL（ae350_pll.v、sdram_pll.v、hdmi_pll.v）、ピン制約（top.cst、hdmi.cst）、タイミング制約（top.sdc と make_sdc_*.rb）、ビルドスクリプト（build.sh、build.tcl、LiteDRAM 版で生成したコントローラの、DDR3 のクロックを止める信号を受け直す retime_litedram_stop.rb）、監視回路（ae350_observer.v） |
+| `board/tang_console/ddr3/`     | DDR3 版の IP の設定ファイル、PLL、ピン制約（出典は [board/tang_console/ddr3/README.ja.md](board/tang_console/ddr3/README.ja.md)）                                                                                                                                                                                          |
+| `board/tang_console/litedram/` | LiteDRAM 版の設定ファイル（tang_console.yml）とピン制約（ddram.cst）                                                                                                                                                                                                                                                       |
+| `hazard3/`                     | Hazard3 v1.1.1 の RTL（変更点は [hazard3/README.ja.md](hazard3/README.ja.md)）                                                                                                                                                                                                                                             |
+| `tools/`                       | ポート比較（check_ports.rb）、lint とカバレッジの設定（lint.vlt、coverage.vlt）、hex 変換（bin2hex.rb）、UART の読み書きとプログラムの送信（ae350_uart.rb、ae350_load.rb）、テストの補助（loader_test.rb、test_ae350_uart.rb）、Gowin のモデルからの生成（gowin_pll_stub.rb、prim_sim_gw5a.rb）                            |
 
 ## シミュレーション
 
 Verilator 5.052、Icarus Verilog 13.0、riscv64-elf-gcc、newlib を使います。
 newlib の場所は `NEWLIB` で指定します（既定値はありません）。
 
-| コマンド               | 内容                                                                                                                 |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `make check`           | プリミティブとのポート比較、lint、iverilog での読み込み                                                              |
-| `make test`            | テストプログラム、PLIC と RAM の単体テスト、クロックの組み合わせ、実行中のリセット、ランダムなウェイト               |
-| `make test-iverilog`   | テストプログラムを 4 値シミュレーションで実行                                                                        |
-| `make coverage`        | カバレッジ                                                                                                           |
-| `make run-probe`       | 読み出しプログラムを Hazard3 版で実行                                                                                |
-| `make test-hdmi`       | HDMI の出力回路の TMDS の値を復号して確かめる（「HDMI 出力」の節）                                                   |
-| `make test-fb-display` | フレームバッファの表示の回路を、HDMI の出力回路と SDRAM のモデルにつないで 13 フレーム分確かめる（「HDMI 出力」の節） |
-| `make test-fb`         | Hazard3 版の CPU が描いたフレームバッファが表示されることを確かめる（「HDMI 出力」の節）                             |
+プリミティブとのポート比較、ボードの回路の lint、SDRAM の PLL のテストは、Gowin EDA に含まれるシミュレーションモデル（`simlib`）を使います。
+場所は `GOWIN_PRIM`（`gw5a/prim_sim.v` のパス）と `GOWIN_SIMLIB`（`simlib` のディレクトリ）で指定します。
+既定値は、macOS の `/Applications/GowinIDE.app` の中の場所です。
+
+| コマンド               | 内容                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make check`           | プリミティブとのポート比較、lint、iverilog での読み込み                                                                                                                                                                                                                                                                                                                            |
+| `make test`            | 次のテストを全部実行する（ローダーのテストに数分かかる）。テストプログラム stage2〜stage5（ウェイトの有無、ランダムなウェイト、クロックの組み合わせ、実行中のリセット、SDRAM の経路の各条件）、PLIC、RAM、SDRAM のコントローラ、SDRAM の入出力、SDRAM の PLL の単体テスト、「ローダーのテスト」の節の表にある 4 つのテスト、HDMI とフレームバッファのテスト（この表の最後の 3 行） |
+| `make test-iverilog`   | テストプログラムを 4 値シミュレーションで実行                                                                                                                                                                                                                                                                                                                                      |
+| `make coverage`        | カバレッジ                                                                                                                                                                                                                                                                                                                                                                         |
+| `make run-probe`       | 読み出しプログラムを Hazard3 版（SDRAM の経路）で実行                                                                                                                                                                                                                                                                                                                              |
+| `make bench`           | 転送の種類ごとに、1 回の読み書きにかかる CPU のサイクル数を Hazard3 版で測る（`sw/bench.c`。バスの構成を変える前後で比べるためのもので、合否は判定しない）                                                                                                                                                                                                                         |
+| `make coremark-sim`    | CoreMark を Hazard3 版で 1 回繰り返し、3 つの CRC が正しい値であることを確かめる（CoreMark の取得にネットワークが要るので、`make test` には含めない）                                                                                                                                                                                                                              |
+| `make test-hdmi`       | HDMI の出力回路の TMDS の値を復号して確かめる（「HDMI 出力」の節）                                                                                                                                                                                                                                                                                                                 |
+| `make test-fb-display` | フレームバッファの表示の回路を、HDMI の出力回路と SDRAM のモデルにつないで 13 フレーム分確かめる（「HDMI 出力」の節）                                                                                                                                                                                                                                                              |
+| `make test-fb`         | Hazard3 版の CPU が描いたフレームバッファが表示されることを確かめる（「HDMI 出力」の節）                                                                                                                                                                                                                                                                                           |
 
 ### newlib のビルド（初回のみ）
 
@@ -67,14 +90,15 @@ Gowin EDA Education 版 1.9.11.03 で、チップのリビジョン B 向けに�
 DDR3 版では、DDR3 の IP と PLL の設定も C に変えます（「IP の生成」を参照）。
 
 既定のビルドでは、ROM はブロック RAM（内容は `sw/probe.c`）で、データとスタックは AE350 内蔵の DLM に置きます。
-DDR3 は使いません。
+外部メモリには、プログラムもデータも置きません。
 
 DDR_H* の先には、ベースボードの SDRAM（32 MB）をつなぎます。
 SDRAM のコントローラは `rtl/sdram_ctrl_hs.v` と `rtl/sdram_io.v` で、166.7 MHz で動きます。
 以下では、DDR_H* の先を SDRAM にした構成を **SDRAM 版** と呼びます。
+
 SDRAM 版の DDR_CLK は 100 MHz です（`build.sh` の `DDR_DIV`。`DDR_DIV=16` で 50 MHz）。
-Hazard3 版（`CPU=hazard3`、`CPU=hazard3-fast`）の SDRAM 版も、DDR_CLK 100 MHz でタイミング違反がなく、実機で hello と `mem_bench` が動作しました。
 Gowin の手引き（MUG1031 の表 4-1）では、DDR_CLK は 200 MHz 未満で、ほかのクロックとは非同期です。
+Hazard3 版（`CPU=hazard3`、`CPU=hazard3-fast`）の SDRAM 版も、DDR_CLK 100 MHz でタイミング違反がなく、実機で hello と `mem_bench` が動作しました。
 DDR3 版と LiteDRAM 版の DDR_CLK は 50 MHz です。
 
 出力は 2 つ目の USB シリアル（macOS では `/dev/cu.usbserial-<番号>1`）に 1,250,000 bps で出ます。
@@ -107,24 +131,31 @@ CPU からの出力が 0.1 秒以上途切れると、監視回路（`board/tang
   AE350 から出てファブリックの論理を通り、AE350 に戻る経路は、100 MHz のタイミングを満たしません。
   レジスタを挟む前は、`APB_P*` で UART への書き込みが途中で止まっていました。
   レジスタを挟んだうえで、`EXTS_H*` 側のスライスは `GRP_LOC` で AE350 の近くに配置します。
-  `ROM=loader` のビルド（SDRAM 版）では、配置配線の結果は AHB_CLK 106.4 MHz、APB_CLK 130.3 MHz でした（DDR_CLK 50 MHz で、書き込みのバッファを入れる前の値です。ビルドの組み合わせと配置によって変わります）。
+  `ROM=loader` のビルド（SDRAM 版）では、配置配線の結果は AHB_CLK 106.4 MHz、APB_CLK 130.3 MHz でした。
+  これは DDR_CLK 50 MHz で、書き込みのバッファを入れる前の値です。
+  値は、ビルドの組み合わせと配置によって変わります。
 
 ### SDRAM 版のブリッジ回路（`rtl/ahb_sdram.v`）
 
-- 読み出しは、アドレスを含む 16 バイトのラインを SDRAM から読み、DDR_H* に返します。転送は 1 つずつ処理します。
+- 読み出しは、アドレスを含む 16 バイトのラインを SDRAM から読み、DDR_H* に返します。
+  転送は 1 つずつ処理します。
 - 書き込みは、16 段の書き込みのバッファ（DDR_CLK 側から SDRAM のクロック側への非同期の FIFO）に入れた時点で終わらせます。
-  使っている段が 12 段以下なら待ちなしで受け付けます。13 段以上なら待ち状態が入り、満杯なら空くまで待たせます。
-- 非同期の FIFO は、グレイコードのポインタを 2 段の FF で相手のクロックに渡す方式です（Cummings の方式）。
+  使っている段が 12 段以下なら待ちなしで受け付けます。
+  13 段以上なら待ち状態が入り、満杯なら空くまで待たせます。
+- 非同期の FIFO は、グレイコードのポインタを、2 段の FF で相手のクロックに渡します（Cummings の方式）。
   ポインタのビットの間の配線のずれは、制約していません（`board/tang_console/top.sdc` の `set_clock_groups` の行のコメント）。
-  一般には `set_max_delay -datapath_only` でずれの上限を付けますが、Gowin の `set_max_delay` には `-datapath_only` がなく、同じ経路では `set_clock_groups` が優先されるためです（Gowin SUG940）。
-  表示の回路（`rtl/fb_display.v`）がトグルと一緒に乗せ換える多ビットの値（CTRL と FB_BASE の組と、要求のアドレス）も、同じ理由でずれを制約していません。受け側はトグルを 2 段の FF で受けてから値を取り込むので、ずれが受け側のクロックの 2 周期より小さければ正しく動きます。
+  制約しないのは、Gowin のツールでは、ずれの上限を一般的な方法で付けられないためです。
+  一般には `set_max_delay -datapath_only` で上限を付けますが、Gowin の `set_max_delay` には `-datapath_only` がなく、同じ経路では `set_clock_groups` が優先されます（Gowin SUG940）。
+  表示の回路（`rtl/fb_display.v`）がトグルと一緒に乗せ換える多ビットの値（CTRL と FB_BASE の組と、要求のアドレス）も、同じ理由でずれを制約していません。
+  受け側はトグルを 2 段の FF で受けてから値を取り込むので、ずれが受け側のクロックの 2 周期より小さければ正しく動きます。
 - 同じ 8 バイトへの続けての書き込みは、SDRAM への 1 回の書き込みにまとめます。
   違う 8 バイトの書き込みが来たとき、読み出しが来たとき、書き込みが 16 サイクル（DDR_CLK）来なかったときに、まとめた分をバッファに入れます。
 - 読み出しは、バッファが空になる（前の書き込みが SDRAM に届く）のを待ってから行います。
   後から読んだ値が、前に書いた値と食い違うことはありません。
 - SDRAM を直接読む回路（フレームバッファの表示の回路）は、バッファに残る書き込みを追い越して読むことがあります（「HDMI 出力」の節の `fb_sync()`）。
 
-`sw/mem_bench.c` で、データキャッシュを無効にして測った 1 アクセスあたりのサイクル数です（AE350 の CPU クロック 800 MHz で数えています。DDR_CLK 100 MHz）。
+`sw/mem_bench.c` で、データキャッシュを無効にして測った 1 アクセスあたりのサイクル数です。
+サイクル数は AE350 の CPU クロック（800 MHz）で数え、DDR_CLK は 100 MHz です。
 
 | アクセス                      | サイクル数（時間） |
 | ----------------------------- | ------------------ |
@@ -150,7 +181,7 @@ CPU からの出力が 0.1 秒以上途切れると、監視回路（`board/tang
 Hazard3 版はこれらの値に合わせています。
 ただし CPU は Hazard3 なので、次の点は本物と異なります。
 
-- キャッシュ、F / D 拡張、S モードがありません（misa は Hazard3 の値です。PLIC のターゲット 1 の割り込みは CPU に接続していません）。
+- キャッシュ、F / D 拡張、S モードがありません（misa は Hazard3 の値で、PLIC のターゲット 1 の割り込みは CPU に接続していません）。
 - Andes 独自の CSR（milmb、mdlmb、mcache_ctl、mmisc_ctl など）がありません（読むと不正命令例外になります）。
 - 命令フェッチの速さと、バスのウェイトサイクル数が異なります。
 
@@ -219,12 +250,12 @@ SDRAM コントローラと、シーケンスを監視する回路自体はリ�
 | コマンド               | 内容                                                                                                                                                                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `make test-loader`     | 拒否されるコマンド、GO、タイムアウト、受信エラー、CRC-32、リセットシーケンスを含むデータ、止まらないプログラムからのリセットシーケンスによる復帰、hello の送信と実行（実機と同じ 1.25 Mbps の間隔で送るので、数分かかる） |
-| `make test-sdram-load` | hello をローダーで送らずに、テストベンチの `+sdram_load` で SDRAM のモデルに入れておき、`run` だけを送って出力を確かめる |
+| `make test-sdram-load` | hello をローダーで送らずに、テストベンチの `+sdram_load` で SDRAM のモデルに入れておき、`run` だけを送って出力を確かめる                                                                                                  |
 | `make test-uart-reset` | リセットシーケンス検出回路の単体テスト                                                                                                                                                                                    |
 | `make test-uart-tool`  | tools/ae350_uart.rb の単体テスト（シリアルポートの代わりに UNIX ドメインソケットを使う）                                                                                                                                  |
 
-`make test-loader` の手順ファイルは `tools/loader_test.rb` が生成し、テストベンチの `+uart_script` で流します。
-どれも `make test` に含まれています。
+表のテストは、どれも `make test` に含まれています。
+`make test-loader` と `make test-sdram-load` の手順ファイルは `tools/loader_test.rb` が生成し、テストベンチの `+uart_script` で流します。
 
 大きいプログラムをローダーで送ると、シミュレーションでは時間がかかります（実機と同じく、1 バイトごとに APB_CLK で 640 サイクル待つため）。
 SDRAM 版のテストベンチ（`build/tb_sdram/Vtb_mem`）は、シミュレーションが始まる前に、プログラムを SDRAM のモデルの 0x0001_0000 から書いておけます。
@@ -237,10 +268,13 @@ SDRAM 版のテストベンチ（`build/tb_sdram/Vtb_mem`）は、シミュレ�
 
 ### 実機での確認（SDRAM 版）
 
-DDR_CLK 50 MHz で、書き込みのバッファを入れる前に確かめました。
+次の 2 つは、DDR_CLK 50 MHz で、書き込みのバッファを入れる前に確かめました。
 
 - hello を 0.4 秒で送って実行し、ローダーに戻った後、電源を入れ直さずにもう一度送って実行しました。
 - 止まらないプログラムを実行した後、電源を入れ直さずにリセットシーケンスで戻し、hello を実行しました。
+
+DDR_CLK を既定の 100 MHz にしてからは、ローダーで送った hello と `mem_bench` が動作しました（「実機」の節）。
+`HDMI=1` のビルドでは、`fb_demo` と `fb_animate` も動作しました（「HDMI 出力」の節）。
 
 ## DDR3 版（DDR_H* の先を SOM の DDR3 にする）
 
@@ -412,10 +446,12 @@ DDR3 版と同じ条件（`sw/mem_bench.c`、データキャッシュなし、AE
 ボードの HDMI 端子に、1280×720 / 60 Hz（CEA-861 の VIC 4）のテストパターンを出します。
 テストパターンは、幅 160 ドットの 8 本のカラーバー（左から白、黄、シアン、緑、マゼンタ、赤、青、黒）です。
 HDMI の音声のパケット（48 kHz）も送りますが、中身は無音です。
-出力回路は hdl-util/hdmi（`rtl/vendor/hdmi/`）です。
+
 SDRAM 版（`MEM` の指定なし）では、CPU が SDRAM に描いたフレームバッファも出せます（下の「フレームバッファの使い方」）。
 表示を有効にするまでは、カラーバーを出します。
 DDR3 版（`MEM=ddr3`、`MEM=litedram`）と `HDMI=1` の組み合わせは、カラーバーだけを出します。
+
+出力回路は hdl-util/hdmi（`rtl/vendor/hdmi/`）です。
 `HDMI=1` のときは、hdl-util/hdmi が SystemVerilog で書かれているので、合成のプロジェクト全体を SystemVerilog 2017 で読み込みます。
 
 | 部分           | ファイル                                          | 内容                                                                                                                                                      |
@@ -430,9 +466,11 @@ DDR3 版（`MEM=ddr3`、`MEM=litedram`）と `HDMI=1` の組み合わせは、�
 
 シミュレーションでは、`make test-hdmi`（`make test` に含まれる）が、出力回路の TMDS の値を復号して確かめます。
 確かめるのは、同期信号の位置と極性、映像の値、データアイランドのパケットの ECC、音声サンプルの数と値、音声クロック再生のパケットの N と CTS です。
+
 `make test-fb-display` は、表示の回路、SDRAM コントローラ、SDRAM のモデルを `hdmi.sv` につないで 13 フレーム分を動かします。
 全画素がフレームバッファの値になること、FB_BASE の切り替えがフレームの境目で起きること、読み込みを遅らせたラインがカラーバーになり UNDERRUN が 1 になること、を確かめます。
 CPU だけ、または画素クロック側だけをリセットした後も表示が CTRL と FB_BASE のとおりになること、CTRL と FB_BASE を続けて書くと組として反映されること、も確かめます。
+
 `make test-fb` は、Hazard3 版の CPU がフレームバッファに描いて表示を有効にし、表示された画素が描いた値と一致することを確かめます。
 
 ### フレームバッファの使い方
@@ -442,12 +480,12 @@ CPU だけ、または画素クロック側だけをリセットした後も表�
 既定の場所は 0x01C0_0000（SDRAM の 28 MB 目）で、外部メモリで動かすプログラムのヒープ（0x01BF_FFFF まで）とは重なりません。
 制御レジスタは APB の 0xF800_2000 からです（`sw/fb.h`）。
 
-| アドレス    | 名前    | 内容                                                                            |
-| ----------- | ------- | ------------------------------------------------------------------------------- |
-| 0xF800_2000 | CTRL    | bit 0 ENABLE（0 はカラーバー、1 はフレームバッファ。リセット後は 0）            |
+| アドレス    | 名前    | 内容                                                                                                                                 |
+| ----------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 0xF800_2000 | CTRL    | bit 0 ENABLE（0 はカラーバー、1 はフレームバッファ。リセット後は 0）                                                                 |
 | 0xF800_2004 | FB_BASE | フレームバッファの先頭のアドレス（下位 4 ビットは 0。SDRAM の 32 MB の中のアドレスで、ビット 31〜25 は 0。リセット後は 0x01C0_0000） |
-| 0xF800_2008 | FRAME   | 表示したフレームの数（垂直帰線の始まりで 1 増える。読み出しのみ）               |
-| 0xF800_200C | STATUS  | bit 0 UNDERRUN（読み込みが間に合わなかったラインがあった。1 を書くと 0）        |
+| 0xF800_2008 | FRAME   | 表示したフレームの数（垂直帰線の始まりで 1 増える。読み出しのみ）                                                                    |
+| 0xF800_200C | STATUS  | bit 0 UNDERRUN（読み込みが間に合わなかったラインがあった。1 を書くと 0）                                                             |
 
 - CTRL と FB_BASE は、フレームの始まりで取り込まれます。
   描き終えた 1 枚に FB_BASE を切り替えれば、描いている途中の絵は出ません（`sw/fb_animate.c` は 2 枚を交互に使います）。
@@ -457,7 +495,8 @@ CPU だけ、または画素クロック側だけをリセットした後も表�
   キャッシュを通して描いた画素は、`fb_flush_dcache()` でメモリに書き出してから `fb_sync()` を呼びます。
   キャッシュを無効にして描けば（mcache_ctl の bit 1 を 0）、書き込みは SDRAM に直接届きます。
 - 表示の回路は、1 ラインを表示している間に、次のラインを SDRAM から読み込みます。
-  読み込みの間（1 ラインに約 8 µs）は、CPU の SDRAM からの読み出しが待たされます。書き込みは、書き込みのバッファに空きがある間は待たずに終わります。
+  読み込みの間（1 ラインに約 8 µs）は、CPU の SDRAM からの読み出しが待たされます。
+  書き込みは、書き込みのバッファに空きがある間は待たずに終わります。
 
 確かめに使うプログラムが 2 つあります（どちらも ILM に置き、ローダーで送ります）。
 
@@ -481,6 +520,7 @@ CPU だけ、または画素クロック側だけをリセットした後も表�
   | 画面全体を描く（データキャッシュなし、`fb_demo` の 1 回目）          | 25.4 ミリ秒  |
   | 画面全体を描く（データキャッシュあり、書き出しを含む、表示しながら） | 121.7 ミリ秒 |
   | 四角を消して描き直し、切り替える（`fb_animate`、毎フレーム）         | 0.16 ミリ秒  |
+
 - ほかのビルドの組み合わせ（`ROM=probe`、`CPU=hazard3`、`MEM=ddr3` など）と `HDMI=1` を組み合わせたものは、実機では確かめていません。
 
 ### はまりどころ
