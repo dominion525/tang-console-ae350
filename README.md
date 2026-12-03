@@ -2,11 +2,18 @@
 
 [日本語](README.ja.md)
 
-This repository targets AE350 (Andes A25), the RISC-V hard core built into the Gowin GW5AST-138.
+This repository runs AE350 (Andes A25), the RISC-V hard core built into the Gowin GW5AST-138, both in simulation and on real hardware.
+
+Gowin's simulation model of AE350 only declares the ports and does not simulate anything.
+Running the real AE350 also takes several settings that the documentation alone does not make clear (see "Settings required to run the real AE350").
+This repository simulates AE350 with a Hazard3 version that has the same ports, and runs the real AE350 on a Tang Console 138K with a design that covers those settings.
+The same programs and peripheral circuits run both in simulation and on the board.
+It provides UART input and output, a loader that receives programs over the UART and runs them, external memory (SDRAM and DDR3), and HDMI output.
+
 It consists of two parts.
 
 - **Hazard3 version** (`rtl/AE350_SOC.v`): a circuit with the same ports as Gowin's `AE350_SOC` primitive, with a Hazard3 core inside.
-  Gowin's simulation model only declares the ports and does not simulate anything, so this version is used in its place.
+  It is used in place of Gowin's model in simulation.
   It can also run in the FPGA fabric (`CPU=hazard3`).
   Its bus behavior, address map, PLIC and PLMT, and clock domain crossings follow the documentation and measurements taken on real hardware.
 - **Board design** (`board/tang_console/`): runs the real AE350 on a Tang Console 138K.
